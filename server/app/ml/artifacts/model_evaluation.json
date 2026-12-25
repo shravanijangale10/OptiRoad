@@ -1,0 +1,151 @@
+{
+  "model_type": "RandomForestClassifier",
+  "model_version": "random_forest_v1",
+  "n_estimators": 150,
+  "max_depth": 8,
+  "dataset_summary": {
+    "total_samples": 272,
+    "train_samples": 204,
+    "test_samples": 68,
+    "class_distribution": {
+      "LOW": 54,
+      "MEDIUM": 78,
+      "HIGH": 140
+    },
+    "feature_count": 15,
+    "features": [
+      "sinuosity",
+      "vertex_density",
+      "bearing_changes",
+      "has_ghat",
+      "ghat_elevation_m",
+      "ghat_sharp_turns",
+      "hotspot_within_radius",
+      "hotspot_historical_accidents",
+      "hotspot_severity_num",
+      "landslide_within_200m",
+      "active_road_condition_count",
+      "road_condition_severity_num",
+      "weather_visibility_m",
+      "weather_precip_mm",
+      "weather_wind_kmh"
+    ]
+  },
+  "holdout_metrics": {
+    "accuracy": 0.9853,
+    "macro_f1": 0.987,
+    "weighted_f1": 0.9854,
+    "roc_auc_ovr": 1.0,
+    "confusion_matrix_labels": [
+      "LOW",
+      "MEDIUM",
+      "HIGH"
+    ],
+    "confusion_matrix": [
+      [
+        13,
+        0,
+        0
+      ],
+      [
+        0,
+        20,
+        0
+      ],
+      [
+        0,
+        1,
+        34
+      ]
+    ],
+    "per_class": {
+      "LOW": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1_score": 1.0,
+        "support": 13
+      },
+      "MEDIUM": {
+        "precision": 0.9524,
+        "recall": 1.0,
+        "f1_score": 0.9756,
+        "support": 20
+      },
+      "HIGH": {
+        "precision": 1.0,
+        "recall": 0.9714,
+        "f1_score": 0.9855,
+        "support": 35
+      }
+    }
+  },
+  "cross_validation": {
+    "strategy": "5-Fold StratifiedKFold",
+    "cv_accuracy_mean": 0.9306,
+    "cv_accuracy_std": 0.0555,
+    "cv_macro_f1_mean": 0.9296,
+    "cv_macro_f1_std": 0.0665
+  },
+  "feature_importances": [
+    {
+      "feature": "weather_visibility_m",
+      "importance": 0.1813
+    },
+    {
+      "feature": "weather_wind_kmh",
+      "importance": 0.1749
+    },
+    {
+      "feature": "weather_precip_mm",
+      "importance": 0.166
+    },
+    {
+      "feature": "ghat_sharp_turns",
+      "importance": 0.0927
+    },
+    {
+      "feature": "vertex_density",
+      "importance": 0.0656
+    },
+    {
+      "feature": "landslide_within_200m",
+      "importance": 0.0612
+    },
+    {
+      "feature": "ghat_elevation_m",
+      "importance": 0.049
+    },
+    {
+      "feature": "bearing_changes",
+      "importance": 0.0455
+    },
+    {
+      "feature": "sinuosity",
+      "importance": 0.04
+    },
+    {
+      "feature": "hotspot_historical_accidents",
+      "importance": 0.0337
+    },
+    {
+      "feature": "road_condition_severity_num",
+      "importance": 0.0284
+    },
+    {
+      "feature": "active_road_condition_count",
+      "importance": 0.0231
+    },
+    {
+      "feature": "hotspot_severity_num",
+      "importance": 0.0219
+    },
+    {
+      "feature": "hotspot_within_radius",
+      "importance": 0.0123
+    },
+    {
+      "feature": "has_ghat",
+      "importance": 0.0044
+    }
+  ]
+}

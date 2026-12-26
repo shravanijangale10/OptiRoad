@@ -7,6 +7,9 @@ from fastapi import Depends, Request, HTTPException, status
 from app.core.database import get_db
 from app.core.config import settings
 from app.models.user import User, UserSession
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
 def get_current_session_token(request: Request) -> str:
@@ -36,6 +39,7 @@ def get_current_session_token(request: Request) -> str:
 async def get_current_user(
     request: Request,
     db: AsyncSession = Depends(get_db),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
 ) -> User:
     """
     Retrieves the currently authenticated user from PostgreSQL via their session token.
@@ -68,6 +72,7 @@ async def get_current_user(
 async def get_current_reviewer(
     request: Request,
     db: AsyncSession = Depends(get_db),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
 ) -> str:
     """
     Reviewer/Administrator Authorization Dependency.

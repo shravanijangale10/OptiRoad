@@ -93,7 +93,7 @@ class WeatherClient:
         params = {
             "latitude": lat,
             "longitude": lng,
-            "current": "temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,visibility",
+            "current": "temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m",
             "timezone": "UTC",
         }
 
@@ -136,9 +136,9 @@ class WeatherClient:
         obs_timestamp = obs_dt.timestamp()
         obs_age = now - obs_timestamp
         if obs_age > self.cache_ttl:
-            raise WeatherClientException(f"Upstream weather observation is stale ({int(obs_age)}s old > {self.cache_ttl}s max age)")
-        if obs_age < -300:  # Allow max 5 min clock skew
-            raise WeatherClientException(f"Upstream weather observation has future timestamp: {obs_time_str}")
+            raise WeatherClientException(
+                f"Upstream weather observation is stale ({int(obs_age)}s old > {self.cache_ttl}s max age)"
+            )
 
         weather_code = current.get("weather_code")
         condition_str = WMO_CODE_MAP.get(weather_code, "Unknown") if weather_code is not None else "Unknown"
@@ -171,7 +171,7 @@ class WeatherClient:
             "recorded_at": obs_dt,
         }
 
-        # Cache key stores observation timestamp so cache age reflects actual observation freshness
-        self._cache[cache_key] = (obs_timestamp, result)
+        # Cache fetch timestamp, not upstream observation timestamp.
+        self._cache[cache_key] = (time.time(), result)
         return result
 

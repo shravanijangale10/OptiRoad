@@ -8,11 +8,11 @@ from app.schemas.common import GeoJSONGeometry
 from app.services.routing_service import RoutingService
 from app.services.route_analysis_service import RouteAnalysisService
 from app.integrations.maps.osrm_client import OSRMException
+from app.api.routes.weather import weather_client
 
 router = APIRouter(prefix="/routes", tags=["Routes"])
 routing_service = RoutingService()
-analysis_service = RouteAnalysisService()
-
+analysis_service = RouteAnalysisService(weather_client=weather_client)
 
 @router.post("", response_model=RouteResponse, status_code=status.HTTP_201_CREATED)
 async def create_route(payload: RouteCreateRequest, db: AsyncSession = Depends(get_db)):

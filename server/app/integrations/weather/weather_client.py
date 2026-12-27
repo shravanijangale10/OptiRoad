@@ -93,7 +93,7 @@ class WeatherClient:
         params = {
             "latitude": lat,
             "longitude": lng,
-            "current": "temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m",
+            "current": "temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,visibility",
             "timezone": "UTC",
         }
 

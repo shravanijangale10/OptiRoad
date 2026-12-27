@@ -314,46 +314,52 @@ class RouteAnalysisService:
             )
             sampled_weather_list: List[Dict[str, Any]] = []
 
-            for s_lat, s_lng, loc_label in weather_sample_points:
-                try:
-                    w_data = await self.weather_client.get_current_weather(
+            # Fetch weather samples concurrently.
+            weather_results = await asyncio.gather(
+                *[
+                    self.weather_client.get_current_weather(
                         lat=s_lat, lng=s_lng
                     )
-                    if w_data:
-                        w_rec = WeatherRecord(
-                            analysis_id=analysis.id,
-                            location=f"SRID=4326;POINT({s_lng} {s_lat})",
-                            temperature_c=w_data.get("temperature_c"),
-                            condition=w_data.get("condition"),
-                            visibility_meters=w_data.get("visibility_meters"),
-                            precipitation_mm=w_data.get("precipitation_mm"),
-                            wind_speed_kmh=w_data.get("wind_speed_kmh"),
-                            recorded_at=w_data.get("recorded_at") or now_utc,
-                        )
-                        db.add(w_rec)
-                        sampled_weather_list.append(
-                            {
-                                "lat": s_lat,
-                                "lng": s_lng,
-                                "label": loc_label,
-                                "data": w_data,
-                            }
-                        )
-                except WeatherClientException as e:
+                    for s_lat, s_lng, _ in weather_sample_points
+                ],
+                return_exceptions=True,
+            )
+
+            # Save successful results sequentially.
+            for (s_lat, s_lng, loc_label), w_data in zip(
+                weather_sample_points, weather_results
+            ):
+                if isinstance(w_data, Exception):
                     logger.warning(
                         "Weather provider retrieval degraded for %s (%f, %f): %s",
                         loc_label,
                         s_lat,
                         s_lng,
-                        str(e),
+                        str(w_data),
                     )
+                    continue
 
-                    if "429" in str(e) or "Daily API request limit" in str(e):
-                        logger.warning(
-                            "Weather API quota exhausted. Skipping remaining weather samples."
-                        )
-                        break
+                if w_data:
+                    w_rec = WeatherRecord(
+                        analysis_id=analysis.id,
+                        location=f"SRID=4326;POINT({s_lng} {s_lat})",
+                        temperature_c=w_data.get("temperature_c"),
+                        condition=w_data.get("condition"),
+                        visibility_meters=w_data.get("visibility_meters"),
+                        precipitation_mm=w_data.get("precipitation_mm"),
+                        wind_speed_kmh=w_data.get("wind_speed_kmh"),
+                        recorded_at=w_data.get("recorded_at") or now_utc,
+                    )
+                    db.add(w_rec)
 
+                    sampled_weather_list.append(
+                        {
+                            "lat": s_lat,
+                            "lng": s_lng,
+                            "label": loc_label,
+                            "data": w_data,
+                        }
+                    )
             # Step 6: Alert generation and section hazard association
             total_alerts = 0
 

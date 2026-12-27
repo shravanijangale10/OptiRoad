@@ -6,6 +6,7 @@ import 'package:app/features/auth/auth_controller.dart';
 import 'package:app/features/auth/login_screen.dart';
 import 'package:app/features/navigation/main_navigation_shell.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:app/core/config/backend_config.dart';
 
 class ReviewerPortalScreen extends StatefulWidget {
   final ApiRemoteDataSource? apiDataSource;
@@ -475,8 +476,8 @@ Future<void> _resolveReport(String reportId) async {
   }
 
   final imageUrl = photoUrl.startsWith('http')
-      ? photoUrl
-      : 'http://127.0.0.1:8000$photoUrl';
+    ? photoUrl
+    : '${BackendConfig.instance.activeRootUrl}$photoUrl';
 
   return Padding(
     padding: const EdgeInsets.symmetric(vertical: 8),

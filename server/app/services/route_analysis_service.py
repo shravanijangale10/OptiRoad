@@ -2,7 +2,6 @@ import logging
 import asyncio
 import math
 from typing import Optional, List, Dict, Any
-from uuid import UUID
 from datetime import datetime, timedelta, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, delete, cast
@@ -19,9 +18,14 @@ from app.models.road_condition import RoadConditionReport
 from app.models.weather import WeatherRecord
 from app.services.section_divider import SectionDivider
 from app.services.routing_service import RoutingService
-from app.integrations.weather.weather_client import WeatherClient, WeatherClientException, classify_visibility
+from app.integrations.weather.weather_client import (
+    WeatherClient,
+    WeatherClientException,
+    classify_visibility,
+)
 from app.ml.feature_extractor import RouteSectionFeatureExtractor
 from app.ml.risk_classifier import RiskClassifier, _haversine_meters
+from uuid import UUID, uuid4
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +37,7 @@ class RouteAnalysisService:
         weather_client: Optional[WeatherClient] = None,
         hazard_recency_days: int = 30,
         max_weather_samples: int = 5,
-        min_weather_sample_spacing_meters: float = 5000.0
+        min_weather_sample_spacing_meters: float = 5000.0,
     ):
         self.section_divider = section_divider or SectionDivider()
         self.weather_client = weather_client or WeatherClient()
@@ -71,7 +75,8 @@ class RouteAnalysisService:
                 ghat_centroid = ghat_shape.centroid
                 c_lat, c_lng = float(ghat_centroid.y), float(ghat_centroid.x)
                 is_close = any(
-                    self.section_divider._segment_length([p[1], p[0]], [c_lng, c_lat]) < self.min_weather_sample_spacing_meters
+                    self.section_divider._segment_length([p[1], p[0]], [c_lng, c_lat])
+                    < self.min_weather_sample_spacing_meters
                     for p in sample_points
                 )
                 if not is_close:
@@ -98,7 +103,9 @@ class RouteAnalysisService:
                         if seg_len <= 0.0:
                             return float(coords[i][1]), float(coords[i][0])
                         offset = target_d - cum_dists[i]
-                        pt = self.section_divider._interpolate(coords[i], coords[i + 1], offset)
+                        pt = self.section_divider._interpolate(
+                            coords[i], coords[i + 1], offset
+                        )
                         return float(pt[1]), float(pt[0])
                 return float(coords[-1][1]), float(coords[-1][0])
 
@@ -109,14 +116,22 @@ class RouteAnalysisService:
                 current_step_dist = interval_step
 
                 step_idx = 1
-                while current_step_dist < (total_dist - 1000.0) and len(sample_points) < self.max_weather_samples:
+                while (
+                    current_step_dist < (total_dist - 1000.0)
+                    and len(sample_points) < self.max_weather_samples
+                ):
                     cand_lat, cand_lng = _point_at_dist(current_step_dist)
                     is_close = any(
-                        self.section_divider._segment_length([p[1], p[0]], [cand_lng, cand_lat]) < self.min_weather_sample_spacing_meters
+                        self.section_divider._segment_length(
+                            [p[1], p[0]], [cand_lng, cand_lat]
+                        )
+                        < self.min_weather_sample_spacing_meters
                         for p in sample_points
                     )
                     if not is_close:
-                        sample_points.append((cand_lat, cand_lng, f"corridor:step_{step_idx}"))
+                        sample_points.append(
+                            (cand_lat, cand_lng, f"corridor:step_{step_idx}")
+                        )
                     current_step_dist += interval_step
                     step_idx += 1
 
@@ -124,15 +139,22 @@ class RouteAnalysisService:
                 if len(sample_points) < self.max_weather_samples:
                     dest_lat, dest_lng = float(coords[-1][1]), float(coords[-1][0])
                     is_dest_close = any(
-                        self.section_divider._segment_length([p[1], p[0]], [dest_lng, dest_lat]) < self.min_weather_sample_spacing_meters
+                        self.section_divider._segment_length(
+                            [p[1], p[0]], [dest_lng, dest_lat]
+                        )
+                        < self.min_weather_sample_spacing_meters
                         for p in sample_points
                     )
                     if not is_dest_close:
-                        sample_points.append((dest_lat, dest_lng, "corridor:destination"))
+                        sample_points.append(
+                            (dest_lat, dest_lng, "corridor:destination")
+                        )
 
-        return sample_points[:self.max_weather_samples]
+        return sample_points[: self.max_weather_samples]
 
-    async def run_analysis(self, db: AsyncSession, route_id: UUID, current_time: Optional[datetime] = None) -> RouteAnalysis:
+    async def run_analysis(
+        self, db: AsyncSession, route_id: UUID, current_time: Optional[datetime] = None
+    ) -> RouteAnalysis:
         """
         Executes the formalized Candidate C evidence-based hazard analysis pipeline:
         1. Validate route exists
@@ -151,7 +173,9 @@ class RouteAnalysisService:
 
         now_utc = current_time or datetime.now(timezone.utc)
         # Clean up prior analyses for this route to prevent zombie alert/section accumulation in the database
-        await db.execute(delete(RouteAnalysis).where(RouteAnalysis.route_id == route_id))
+        await db.execute(
+            delete(RouteAnalysis).where(RouteAnalysis.route_id == route_id)
+        )
 
         # Create versioned analysis record
         analysis = RouteAnalysis(
@@ -176,15 +200,16 @@ class RouteAnalysisService:
                 sec_wkt = f"SRID=4326;LINESTRING({linestring_coords})"
 
                 section = RouteSection(
+                    id=uuid4(),
                     analysis_id=analysis.id,
                     section_index=sec_dict["section_index"],
                     geometry=sec_wkt,
                     road_name=f"Section {sec_dict['section_index'] + 1}",
                     length_meters=sec_dict["length_meters"],
                 )
+
                 db.add(section)
                 created_sections.append(section)
-                await db.flush()
                 section_coords_map[section.id] = s_coords
 
             await db.flush()
@@ -194,7 +219,7 @@ class RouteAnalysisService:
                 func.ST_DWithin(
                     cast(Hotspot.center_point, Geography),
                     cast(route.route_geometry, Geography),
-                    Hotspot.radius_meters
+                    Hotspot.radius_meters,
                 )
             )
             hotspot_res = await db.execute(hotspot_stmt)
@@ -205,7 +230,7 @@ class RouteAnalysisService:
                 func.ST_DWithin(
                     cast(GhatSection.geometry, Geography),
                     cast(route.route_geometry, Geography),
-                    50.0  # within 50 meters
+                    50.0,  # within 50 meters
                 )
             )
             ghat_res = await db.execute(ghat_stmt)
@@ -221,8 +246,8 @@ class RouteAnalysisService:
                 func.ST_DWithin(
                     cast(RoadConditionReport.location, Geography),
                     cast(route.route_geometry, Geography),
-                    100.0
-                )
+                    100.0,
+                ),
             )
             rc_res = await db.execute(rc_stmt)
             matched_rc = rc_res.scalars().all()
@@ -235,8 +260,8 @@ class RouteAnalysisService:
                 func.ST_DWithin(
                     cast(RoadConditionReport.location, Geography),
                     cast(route.route_geometry, Geography),
-                    100.0
-                )
+                    100.0,
+                ),
             )
             expired_rc_count = (await db.execute(expired_rc_stmt)).scalar() or 0
             if expired_rc_count > 0:
@@ -245,7 +270,7 @@ class RouteAnalysisService:
                     "Expired evidence does not imply road is safe; unassessed risk status preserved under Candidate C.",
                     route_id,
                     expired_rc_count,
-                    self.hazard_recency_days
+                    self.hazard_recency_days,
                 )
 
             # Step 4c: Check for verified reports with missing verification timestamps
@@ -255,8 +280,8 @@ class RouteAnalysisService:
                 func.ST_DWithin(
                     cast(RoadConditionReport.location, Geography),
                     cast(route.route_geometry, Geography),
-                    100.0
-                )
+                    100.0,
+                ),
             )
             missing_ts_count = (await db.execute(missing_ts_stmt)).scalar() or 0
             if missing_ts_count > 0:
@@ -264,7 +289,7 @@ class RouteAnalysisService:
                     "Route %s has %d verified road condition report(s) with missing verified_at timestamps. "
                     "Reports without trustworthy verification timestamps are excluded from active alerts.",
                     route_id,
-                    missing_ts_count
+                    missing_ts_count,
                 )
 
             # Step 4c: Spatial query for Historical Landslide Records within 200.0 meters (WGS-84 Geography meters)
@@ -272,7 +297,7 @@ class RouteAnalysisService:
                 func.ST_DWithin(
                     cast(LandslideRecord.location, Geography),
                     cast(route.route_geometry, Geography),
-                    200.0
+                    200.0,
                 )
             )
             ls_res = await db.execute(ls_stmt)
@@ -284,12 +309,16 @@ class RouteAnalysisService:
             # 2. Key microclimates (verified intersecting mountain passes / ghats)
             # 3. Intermediate corridor waypoints and destination for longer routes
             # Enforces deterministic geodesic spacing and strict maximum cap.
-            weather_sample_points = self._resolve_weather_sample_points(coords, matched_ghats)
+            weather_sample_points = self._resolve_weather_sample_points(
+                coords, matched_ghats
+            )
             sampled_weather_list: List[Dict[str, Any]] = []
 
             for s_lat, s_lng, loc_label in weather_sample_points:
                 try:
-                    w_data = await self.weather_client.get_current_weather(lat=s_lat, lng=s_lng)
+                    w_data = await self.weather_client.get_current_weather(
+                        lat=s_lat, lng=s_lng
+                    )
                     if w_data:
                         w_rec = WeatherRecord(
                             analysis_id=analysis.id,
@@ -302,20 +331,28 @@ class RouteAnalysisService:
                             recorded_at=w_data.get("recorded_at") or now_utc,
                         )
                         db.add(w_rec)
-                        sampled_weather_list.append({
-                            "lat": s_lat,
-                            "lng": s_lng,
-                            "label": loc_label,
-                            "data": w_data,
-                        })
+                        sampled_weather_list.append(
+                            {
+                                "lat": s_lat,
+                                "lng": s_lng,
+                                "label": loc_label,
+                                "data": w_data,
+                            }
+                        )
                 except WeatherClientException as e:
-                    # Gracefully isolate weather provider failure: log diagnostic warning,
-                    # do NOT insert synthetic weather defaults, and do NOT fail route analysis
                     logger.warning(
                         "Weather provider retrieval degraded for %s (%f, %f): %s",
-                        loc_label, s_lat, s_lng, str(e)
+                        loc_label,
+                        s_lat,
+                        s_lng,
+                        str(e),
                     )
 
+                    if "429" in str(e) or "Daily API request limit" in str(e):
+                        logger.warning(
+                            "Weather API quota exhausted. Skipping remaining weather samples."
+                        )
+                        break
 
             # Step 6: Alert generation and section hazard association
             total_alerts = 0
@@ -335,84 +372,144 @@ class RouteAnalysisService:
                 for sec in created_sections
             }
 
-            # 6a. Accident Hotspots: match to intersecting section within hotspot radius
-            for hs in matched_hotspots:
-                hs_pt = func.ST_GeogFromText(hs.center_point) if isinstance(hs.center_point, str) else cast(hs.center_point, Geography)
-                sec_match_stmt = (
-                    select(RouteSection.id)
-                    .where(
-                        RouteSection.analysis_id == analysis.id,
-                        func.ST_DWithin(cast(RouteSection.geometry, Geography), hs_pt, hs.radius_meters)
-                    )
-                    .order_by(
-                        func.ST_Distance(cast(RouteSection.geometry, Geography), hs_pt),
-                        RouteSection.section_index
-                    )
-                    .limit(1)
+            # 6a. Accident Hotspots: batched nearest-section matching
+            hotspot_section_map = {}
+
+            if matched_hotspots and created_sections:
+                hotspot_ids = [hs.id for hs in matched_hotspots]
+
+                hs_distance = func.ST_Distance(
+                    cast(RouteSection.geometry, Geography),
+                    cast(Hotspot.center_point, Geography),
                 )
-                sec_res = await db.execute(sec_match_stmt)
-                matching_section_id = sec_res.scalar_one_or_none()
+
+                hotspot_ranked_stmt = (
+                    select(
+                        Hotspot.id.label("hotspot_id"),
+                        RouteSection.id.label("section_id"),
+                        func.row_number()
+                        .over(
+                            partition_by=Hotspot.id,
+                            order_by=(hs_distance, RouteSection.section_index),
+                        )
+                        .label("rn"),
+                    )
+                    .join(RouteSection, RouteSection.analysis_id == analysis.id)
+                    .where(
+                        Hotspot.id.in_(hotspot_ids),
+                        func.ST_DWithin(
+                            cast(RouteSection.geometry, Geography),
+                            cast(Hotspot.center_point, Geography),
+                            Hotspot.radius_meters,
+                        ),
+                    )
+                ).subquery()
+
+                hotspot_match_stmt = select(
+                    hotspot_ranked_stmt.c.hotspot_id, hotspot_ranked_stmt.c.section_id
+                ).where(hotspot_ranked_stmt.c.rn == 1)
+
+                hotspot_matches = (await db.execute(hotspot_match_stmt)).all()
+
+                hotspot_section_map = {
+                    row.hotspot_id: row.section_id for row in hotspot_matches
+                }
+
+            for hs in matched_hotspots:
+                matching_section_id = hotspot_section_map.get(hs.id)
 
                 if matching_section_id:
                     alert = SafetyAlert(
                         section_id=matching_section_id,
                         alert_type="accident_hotspot",
-                        severity="HIGH" if hs.risk_level in ["HIGH", "CRITICAL"] else "MEDIUM",
+                        severity=(
+                            "HIGH"
+                            if hs.risk_level in ["HIGH", "CRITICAL"]
+                            else "MEDIUM"
+                        ),
                         message=f"Approaching identified accident hotspot with {hs.total_accidents} historical incidents",
                         location=hs.center_point,
                     )
                     db.add(alert)
                     total_alerts += 1
-                    section_factors[matching_section_id].append({
-                        "type": "verified_black_spot",
-                        "value": float(hs.total_accidents),
-                        "weight": 1.0,
-                    })
+
+                    section_factors[matching_section_id].append(
+                        {
+                            "type": "verified_black_spot",
+                            "value": float(hs.total_accidents),
+                            "weight": 1.0,
+                        }
+                    )
+
                     section_feature_inputs[matching_section_id]["hotspot"] = {
                         "risk_level": hs.risk_level,
                         "total_accidents": hs.total_accidents,
                         "radius_meters": hs.radius_meters,
                         "distance_meters": 0.0,
                     }
-
-            # 6b. Ghat Sections: match to intersecting section within 50 meters
+                    # 6b. Ghat Sections: batched nearest-section matching
             seen_ghat_corridors = set()
+            unique_ghats = []
+
             for ghat in matched_ghats:
                 corridor_key = (ghat.name or "").strip().lower()
                 if corridor_key in seen_ghat_corridors:
                     continue
-                seen_ghat_corridors.add(corridor_key)
 
-                ghat_geom = func.ST_GeogFromText(ghat.geometry) if isinstance(ghat.geometry, str) else cast(ghat.geometry, Geography)
-                sec_match_stmt = (
-                    select(RouteSection.id)
-                    .where(
-                        RouteSection.analysis_id == analysis.id,
-                        func.ST_DWithin(cast(RouteSection.geometry, Geography), ghat_geom, 50.0)
-                    )
-                    .order_by(
-                        func.ST_Distance(cast(RouteSection.geometry, Geography), ghat_geom),
-                        RouteSection.section_index
-                    )
-                    .limit(1)
+                seen_ghat_corridors.add(corridor_key)
+                unique_ghats.append(ghat)
+
+            ghat_section_map = {}
+
+            if unique_ghats and created_sections:
+                ghat_ids = [ghat.id for ghat in unique_ghats]
+
+                ghat_distance = func.ST_Distance(
+                    cast(GhatSection.geometry, Geography),
+                    cast(RouteSection.geometry, Geography),
                 )
-                sec_res = await db.execute(sec_match_stmt)
-                matching_section_id = sec_res.scalar_one_or_none()
-                if not matching_section_id:
-                    fallback_stmt = (
-                        select(RouteSection.id)
-                        .where(RouteSection.analysis_id == analysis.id)
-                        .order_by(
-                            func.ST_Distance(cast(RouteSection.geometry, Geography), ghat_geom),
-                            RouteSection.section_index
+
+                ghat_ranked_stmt = (
+                    select(
+                        GhatSection.id.label("ghat_id"),
+                        RouteSection.id.label("section_id"),
+                        func.row_number()
+                        .over(
+                            partition_by=GhatSection.id,
+                            order_by=(ghat_distance, RouteSection.section_index),
                         )
-                        .limit(1)
+                        .label("rn"),
                     )
-                    matching_section_id = (await db.execute(fallback_stmt)).scalar_one_or_none()
+                    .select_from(GhatSection)
+                    .join(RouteSection, RouteSection.analysis_id == analysis.id)
+                    .where(GhatSection.id.in_(ghat_ids))
+                ).subquery()
+
+                ghat_match_stmt = select(
+                    ghat_ranked_stmt.c.ghat_id, ghat_ranked_stmt.c.section_id
+                ).where(ghat_ranked_stmt.c.rn == 1)
+
+                ghat_matches = (await db.execute(ghat_match_stmt)).all()
+
+                ghat_section_map = {row.ghat_id: row.section_id for row in ghat_matches}
+
+            for ghat in unique_ghats:
+                matching_section_id = ghat_section_map.get(ghat.id)
 
                 if matching_section_id:
+                    ghat_geom = (
+                        func.ST_GeogFromText(ghat.geometry)
+                        if isinstance(ghat.geometry, str)
+                        else cast(ghat.geometry, Geography)
+                    )
+
                     source_str = f" ({ghat.source})" if ghat.source else ""
-                    turns_str = f" with {ghat.sharp_turn_count} sharp turns" if ghat.sharp_turn_count else ""
+                    turns_str = (
+                        f" with {ghat.sharp_turn_count} sharp turns"
+                        if ghat.sharp_turn_count
+                        else ""
+                    )
+
                     alert = SafetyAlert(
                         section_id=matching_section_id,
                         alert_type="ghat_section",
@@ -422,102 +519,197 @@ class RouteAnalysisService:
                     )
                     db.add(alert)
                     total_alerts += 1
-                    section_factors[matching_section_id].append({
-                        "type": "ghat_pass_presence",
-                        "value": float(ghat.sharp_turn_count) if ghat.sharp_turn_count else 1.0,
-                        "weight": 1.0,
-                    })
+
+                    section_factors[matching_section_id].append(
+                        {
+                            "type": "ghat_pass_presence",
+                            "value": (
+                                float(ghat.sharp_turn_count)
+                                if ghat.sharp_turn_count
+                                else 1.0
+                            ),
+                            "weight": 1.0,
+                        }
+                    )
+
                     section_feature_inputs[matching_section_id]["ghat"] = {
                         "name": ghat.name,
                         "elevation_gain_meters": ghat.elevation_gain_meters,
                         "sharp_turn_count": ghat.sharp_turn_count,
                     }
+            # 6c. Verified Community Road Conditions: batched nearest-section matching
+            road_condition_section_map = {}
 
-            # 6c. Verified Community Road Conditions: match to intersecting section within 100 meters
-            for report in matched_rc:
-                rc_loc = func.ST_GeogFromText(report.location) if isinstance(report.location, str) else cast(report.location, Geography)
-                sec_match_stmt = (
-                    select(RouteSection.id)
-                    .where(
-                        RouteSection.analysis_id == analysis.id,
-                        func.ST_DWithin(cast(RouteSection.geometry, Geography), rc_loc, 100.0)
-                    )
-                    .order_by(
-                        func.ST_Distance(cast(RouteSection.geometry, Geography), rc_loc),
-                        RouteSection.section_index
-                    )
-                    .limit(1)
+            if matched_rc and created_sections:
+                report_ids = [report.id for report in matched_rc]
+
+                rc_distance = func.ST_Distance(
+                    cast(RoadConditionReport.location, Geography),
+                    cast(RouteSection.geometry, Geography),
                 )
-                sec_res = await db.execute(sec_match_stmt)
-                matching_sec_id = sec_res.scalar_one_or_none()
+
+                rc_ranked_stmt = (
+                    select(
+                        RoadConditionReport.id.label("report_id"),
+                        RouteSection.id.label("section_id"),
+                        func.row_number()
+                        .over(
+                            partition_by=RoadConditionReport.id,
+                            order_by=(rc_distance, RouteSection.section_index),
+                        )
+                        .label("rn"),
+                    )
+                    .select_from(RoadConditionReport)
+                    .join(RouteSection, RouteSection.analysis_id == analysis.id)
+                    .where(
+                        RoadConditionReport.id.in_(report_ids),
+                        func.ST_DWithin(
+                            cast(RoadConditionReport.location, Geography),
+                            cast(RouteSection.geometry, Geography),
+                            100.0,
+                        ),
+                    )
+                ).subquery()
+
+                rc_match_stmt = select(
+                    rc_ranked_stmt.c.report_id, rc_ranked_stmt.c.section_id
+                ).where(rc_ranked_stmt.c.rn == 1)
+
+                rc_matches = (await db.execute(rc_match_stmt)).all()
+
+                road_condition_section_map = {
+                    row.report_id: row.section_id for row in rc_matches
+                }
+
+            for report in matched_rc:
+                matching_sec_id = road_condition_section_map.get(report.id)
 
                 if matching_sec_id:
                     alert = SafetyAlert(
                         section_id=matching_sec_id,
                         alert_type=f"road_hazard_{report.hazard_type.lower()}",
-                        severity=report.severity.upper() if report.severity else "MEDIUM",
+                        severity=(
+                            report.severity.upper() if report.severity else "MEDIUM"
+                        ),
                         message=f"Reported road hazard: {report.hazard_type} - {report.description or 'Caution advised'}",
                         location=report.location,
                     )
                     db.add(alert)
                     total_alerts += 1
-                    section_factors[matching_sec_id].append({
-                        "type": f"road_hazard_{report.hazard_type.lower()}",
-                        "value": 1.0,
-                        "weight": 1.0,
-                    })
-                    section_feature_inputs[matching_sec_id]["road_conditions"].append({
-                        "hazard_type": report.hazard_type,
-                        "severity": report.severity,
-                    })
-                    cur_sev = section_feature_inputs[matching_sec_id]["road_condition_severity"]
+
+                    section_factors[matching_sec_id].append(
+                        {
+                            "type": f"road_hazard_{report.hazard_type.lower()}",
+                            "value": 1.0,
+                            "weight": 1.0,
+                        }
+                    )
+
+                    section_feature_inputs[matching_sec_id]["road_conditions"].append(
+                        {
+                            "hazard_type": report.hazard_type,
+                            "severity": report.severity,
+                        }
+                    )
+
+                    cur_sev = section_feature_inputs[matching_sec_id][
+                        "road_condition_severity"
+                    ]
                     rep_sev = (report.severity or "MEDIUM").upper()
-                    sev_rank = {"NONE": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
+                    sev_rank = {
+                        "NONE": 0,
+                        "LOW": 1,
+                        "MEDIUM": 2,
+                        "HIGH": 3,
+                        "CRITICAL": 4,
+                    }
+
                     if sev_rank.get(rep_sev, 2) > sev_rank.get(cur_sev, 0):
-                        section_feature_inputs[matching_sec_id]["road_condition_severity"] = rep_sev
+                        section_feature_inputs[matching_sec_id][
+                            "road_condition_severity"
+                        ] = rep_sev
+                        # 6d. Historical Landslide Records: batch-match to nearest section within 200 meters
+            if matched_landslides:
+                landslide_ids = [ls.id for ls in matched_landslides]
 
-            # 6d. Historical Landslide Records: match to nearest intersecting section within 200 meters
-            for ls in matched_landslides:
-                ls_loc = func.ST_GeogFromText(ls.location) if isinstance(ls.location, str) else cast(ls.location, Geography)
-                sec_match_stmt = (
-                    select(RouteSection.id)
-                    .where(
-                        RouteSection.analysis_id == analysis.id,
-                        func.ST_DWithin(cast(RouteSection.geometry, Geography), ls_loc, 200.0)
-                    )
-                    .order_by(
-                        func.ST_Distance(cast(RouteSection.geometry, Geography), ls_loc),
-                        RouteSection.section_index
-                    )
-                    .limit(1)
+                ls_distance = func.ST_Distance(
+                    cast(LandslideRecord.location, Geography),
+                    cast(RouteSection.geometry, Geography),
                 )
-                sec_res = await db.execute(sec_match_stmt)
-                matching_sec_id = sec_res.scalar_one_or_none()
 
-                if matching_sec_id:
-                    # Preserve missing severity as "UNKNOWN"; never default to "HIGH"
-                    ls_severity = ls.severity.upper() if (ls.severity and ls.severity.strip()) else "UNKNOWN"
-                    event_date_str = f"on {ls.event_date.isoformat()}" if ls.event_date else "undated"
-                    desc_detail = f" — {ls.description}" if ls.description else ""
-                    alert = SafetyAlert(
-                        section_id=matching_sec_id,
-                        alert_type="historical_landslide",
-                        severity=ls_severity,
-                        message=(
-                            f"Historical landslide record ({event_date_str}){desc_detail}. "
-                            "Historical event record only; does not represent an active warning or imminent slope failure."
-                        ),
-                        location=ls.location,
+                ls_ranked_stmt = (
+                    select(
+                        LandslideRecord.id.label("landslide_id"),
+                        RouteSection.id.label("section_id"),
+                        func.row_number()
+                        .over(
+                            partition_by=LandslideRecord.id,
+                            order_by=(ls_distance, RouteSection.section_index),
+                        )
+                        .label("rn"),
                     )
-                    db.add(alert)
-                    total_alerts += 1
-                    section_factors[matching_sec_id].append({
-                        "type": "historical_landslide_proximity",
-                        "value": 1.0,
-                        "weight": 1.0,
-                    })
-                    section_feature_inputs[matching_sec_id]["landslide"] = {"distance_meters": 0.0}
+                    .select_from(LandslideRecord)
+                    .join(RouteSection, RouteSection.analysis_id == analysis.id)
+                    .where(
+                        LandslideRecord.id.in_(landslide_ids),
+                        func.ST_DWithin(
+                            cast(LandslideRecord.location, Geography),
+                            cast(RouteSection.geometry, Geography),
+                            200.0,
+                        ),
+                    )
+                ).subquery()
 
+                ls_match_stmt = select(
+                    ls_ranked_stmt.c.landslide_id, ls_ranked_stmt.c.section_id
+                ).where(ls_ranked_stmt.c.rn == 1)
+
+                ls_matches = (await db.execute(ls_match_stmt)).all()
+
+                landslide_section_map = {
+                    row.landslide_id: row.section_id for row in ls_matches
+                }
+
+                for ls in matched_landslides:
+                    matching_sec_id = landslide_section_map.get(ls.id)
+
+                    if matching_sec_id:
+                        ls_severity = (
+                            ls.severity.upper()
+                            if ls.severity and ls.severity.strip()
+                            else "UNKNOWN"
+                        )
+                        event_date_str = (
+                            f"on {ls.event_date.isoformat()}"
+                            if ls.event_date
+                            else "undated"
+                        )
+                        desc_detail = f" — {ls.description}" if ls.description else ""
+
+                        alert = SafetyAlert(
+                            section_id=matching_sec_id,
+                            alert_type="historical_landslide",
+                            severity=ls_severity,
+                            message=(
+                                f"Historical landslide record ({event_date_str}){desc_detail}. "
+                                "Historical event record only; does not represent an active warning or imminent slope failure."
+                            ),
+                            location=ls.location,
+                        )
+                        db.add(alert)
+                        total_alerts += 1
+
+                        section_factors[matching_sec_id].append(
+                            {
+                                "type": "historical_landslide_proximity",
+                                "value": 1.0,
+                                "weight": 1.0,
+                            }
+                        )
+
+                        section_feature_inputs[matching_sec_id]["landslide"] = {
+                            "distance_meters": 0.0
+                        }
             # 6e. Visibility Warnings from live weather observations
             for w_sample in sampled_weather_list:
                 w_data = w_sample["data"]
@@ -529,28 +721,42 @@ class RouteAnalysisService:
                         select(RouteSection.id)
                         .where(RouteSection.analysis_id == analysis.id)
                         .order_by(
-                            func.ST_Distance(cast(RouteSection.geometry, Geography), func.ST_GeogFromText(w_pt)),
+                            func.ST_Distance(
+                                cast(RouteSection.geometry, Geography),
+                                func.ST_GeogFromText(w_pt),
+                            ),
                             RouteSection.section_index,
                         )
                         .limit(1)
                     )
-                    matching_sec_id = (await db.execute(nearest_sec_stmt)).scalar_one_or_none()
+                    matching_sec_id = (
+                        await db.execute(nearest_sec_stmt)
+                    ).scalar_one_or_none()
                     if matching_sec_id:
                         is_severe = vis_info["level"] == "SEVERE"
                         alert = SafetyAlert(
                             section_id=matching_sec_id,
-                            alert_type="severe_visibility" if is_severe else "low_visibility",
+                            alert_type=(
+                                "severe_visibility" if is_severe else "low_visibility"
+                            ),
                             severity="HIGH" if is_severe else "MEDIUM",
-                            message=vis_info["warning"] or "Reduced visibility detected.",
+                            message=vis_info["warning"]
+                            or "Reduced visibility detected.",
                             location=w_pt,
                         )
                         db.add(alert)
                         total_alerts += 1
-                        section_factors[matching_sec_id].append({
-                            "type": "severe_visibility" if is_severe else "low_visibility",
-                            "value": float(vis_m) if vis_m is not None else 0.0,
-                            "weight": 1.0,
-                        })
+                        section_factors[matching_sec_id].append(
+                            {
+                                "type": (
+                                    "severe_visibility"
+                                    if is_severe
+                                    else "low_visibility"
+                                ),
+                                "value": float(vis_m) if vis_m is not None else 0.0,
+                                "weight": 1.0,
+                            }
+                        )
 
             # Step 7: Random Forest Risk Classification (LOW / MEDIUM / HIGH)
             classifier = RiskClassifier.load_or_train()
@@ -571,7 +777,9 @@ class RouteAnalysisService:
                     mid_lat = sum(c[1] for c in s_coords) / len(s_coords)
                     nearest_sample = min(
                         sampled_weather_list,
-                        key=lambda ws: _haversine_meters(mid_lat, mid_lon, ws["lat"], ws["lng"]),
+                        key=lambda ws: _haversine_meters(
+                            mid_lat, mid_lon, ws["lat"], ws["lng"]
+                        ),
                     )
                     nearest_weather = nearest_sample["data"]
 
@@ -587,23 +795,28 @@ class RouteAnalysisService:
                     weather_observation=nearest_weather,
                 )
                 # Map extracted feature names to Random Forest classifier names
-                features.update({
-                    "bearing_changes": features.get("bearing_change_deg"),
-                    "has_ghat": features.get("is_ghat_section", 0),
-                    "ghat_elevation_m": features.get("ghat_elevation_gain_m"),
-                    "ghat_sharp_turns": features.get("ghat_sharp_turn_count", 0),
-
-                    "hotspot_risk_level": features.get("hotspot_cluster_risk", "NONE"),
-                    "hotspot_dist_m": features.get("nearest_hotspot_dist_m"),
-                    "landslide_dist_m": features.get("nearest_landslide_dist_m"),
-
-                    "active_road_condition_count": features.get("active_road_hazards_count", 0),
-
-                    "weather_visibility_m": features.get("visibility_meters"),
-                    "weather_precip_mm": features.get("precipitation_rate_mm_hr"),
-                    "weather_wind_kmh": features.get("wind_speed_kmh"),
-                })
-                features["road_condition_severity"] = sec_inputs.get("road_condition_severity", "NONE")
+                features.update(
+                    {
+                        "bearing_changes": features.get("bearing_change_deg"),
+                        "has_ghat": features.get("is_ghat_section", 0),
+                        "ghat_elevation_m": features.get("ghat_elevation_gain_m"),
+                        "ghat_sharp_turns": features.get("ghat_sharp_turn_count", 0),
+                        "hotspot_risk_level": features.get(
+                            "hotspot_cluster_risk", "NONE"
+                        ),
+                        "hotspot_dist_m": features.get("nearest_hotspot_dist_m"),
+                        "landslide_dist_m": features.get("nearest_landslide_dist_m"),
+                        "active_road_condition_count": features.get(
+                            "active_road_hazards_count", 0
+                        ),
+                        "weather_visibility_m": features.get("visibility_meters"),
+                        "weather_precip_mm": features.get("precipitation_rate_mm_hr"),
+                        "weather_wind_kmh": features.get("wind_speed_kmh"),
+                    }
+                )
+                features["road_condition_severity"] = sec_inputs.get(
+                    "road_condition_severity", "NONE"
+                )
 
                 prediction = classifier.predict_section(features)
                 pred_level = prediction["risk_level"]
@@ -635,11 +848,13 @@ class RouteAnalysisService:
                     if not math.isfinite(numeric_value):
                         continue
 
-                    section_factors[sec.id].append({
-                        "type": f"ai_input_{name}",
-                        "value": numeric_value,
-                        "weight": 0.0,
-                    })
+                    section_factors[sec.id].append(
+                        {
+                            "type": f"ai_input_{name}",
+                            "value": numeric_value,
+                            "weight": 0.0,
+                        }
+                    )
 
                 if pred_level == "HIGH":
                     high_count += 1
@@ -653,13 +868,14 @@ class RouteAnalysisService:
                 total_len_m += sec_len
 
                 assessment = RiskAssessment(
+                    id=uuid4(),
                     section_id=sec.id,
                     risk_score=pred_score,
                     risk_level=pred_level,
                     model_version=prediction["model_version"],
                 )
+
                 db.add(assessment)
-                await db.flush()
 
                 for f in section_factors.get(sec.id, []):
                     rf = RiskFactor(
@@ -670,7 +886,11 @@ class RouteAnalysisService:
                     )
                     db.add(rf)
 
-            overall_score = round(weighted_score_sum / total_len_m, 4) if total_len_m > 0 else 0.0
+            await db.flush()
+
+            overall_score = (
+                round(weighted_score_sum / total_len_m, 4) if total_len_m > 0 else 0.0
+            )
             if high_count > 0 or overall_score >= 0.65:
                 overall_level = "HIGH"
             elif medium_count > 0 or overall_score >= 0.35:

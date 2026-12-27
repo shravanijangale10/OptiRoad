@@ -19,7 +19,7 @@ class BackendConfig {
   // Confirmed starting endpoints
   static const String localRootUrl = 'http://localhost:8000';
   static const String androidEmulatorRootUrl = 'http://10.0.2.2:8000';
-  static const String productionRootUrl = 'https://prismas-deployment-1.onrender.com';
+  static const String productionRootUrl = 'https://optiroad-backend.onrender.com';
   static const String confirmedHealthEndpoint = '/health';
   static const String apiPrefix = '/api/v1';
 

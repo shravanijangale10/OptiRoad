@@ -2,7 +2,7 @@ import 'package:app/core/config/backend_config.dart';
 
 class ApiConstants {
   // Live Render production backend base URL (without /api/v1 suffix)
-  static const String productionBaseUrl = 'https://prismas-deployment-1.onrender.com';
+  static const String productionBaseUrl = 'https://optiroad-backend.onrender.com';
 
   // Local development backend base URLs
   static const String localBaseUrl = 'http://localhost:8000';

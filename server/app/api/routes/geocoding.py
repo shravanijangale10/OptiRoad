@@ -63,6 +63,12 @@ async def _fetch_from_nominatim(q: str) -> List[Dict[str, Any]]:
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.get(settings.NOMINATIM_URL, params=params, headers=headers)
+                logger.warning(
+                    "Nominatim response: status=%s, query=%s, response=%s",
+                    resp.status_code,
+                    q,
+                    resp.text[:500]
+                )
                 if resp.status_code == 200:
                     raw_data = resp.json()
                     results = []

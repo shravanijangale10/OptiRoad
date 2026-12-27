@@ -9,11 +9,22 @@ import 'package:app/features/auth/login_screen.dart';
 import 'package:app/core/config/backend_config.dart';
 import 'package:app/features/navigation/main_navigation_shell.dart';
 import 'package:app/features/profile/reviewer_portal_screen.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:sqflite/sqflite.dart' show databaseFactory;
+import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart'
+    show databaseFactoryFfiWeb;
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Asynchronously probe and select optimal backend (local-first with fallback to production)
+
+  // Initialize SQLite for Chrome.
+  if (kIsWeb) {
+    databaseFactory = databaseFactoryFfiWeb;
+  }
+
+  // Select backend.
   BackendConfig.instance.resolveAndSelectBackend();
+
   runApp(const OptiRoadApp());
 }
 

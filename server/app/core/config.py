@@ -39,6 +39,11 @@ class Settings(BaseSettings):
     RATE_LIMIT_MAX_TRACKED_IPS: int = 10000
     TRUSTED_PROXIES: List[str] = ["127.0.0.1", "::1"]
 
+    # Supabase Storage
+    SUPABASE_URL: str = ""
+    SUPABASE_SECRET_KEY: str = ""
+    SUPABASE_STORAGE_BUCKET: str = "hazard-photos"
+
     @field_validator("DATABASE_URL", mode="before")
     @classmethod
     def assemble_async_database_url(cls, v: Union[str, None]) -> str:

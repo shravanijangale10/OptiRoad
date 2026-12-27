@@ -6,19 +6,21 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import declarative_base
+from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 
 Base = declarative_base()
 
+# Supabase Transaction Pooler configuration
 engine = create_async_engine(
     settings.DATABASE_URL,
     echo=False,
-    pool_size=5,
-    max_overflow=0,
-    pool_timeout=30,
-    pool_recycle=1800,
-    pool_pre_ping=True,
+    poolclass=NullPool,
+    connect_args={
+        "statement_cache_size": 0,
+    },
+    prepared_statement_cache_size=0,
 )
 
 AsyncSessionLocal = async_sessionmaker(
